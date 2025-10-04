@@ -1,0 +1,50 @@
+# .NET Core
+bin/
+obj/
+out/
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Rider / JetBrains
+.idea/
+*.iml
+*.iws
+*.ipr
+
+# Visual Studio Code
+.vscode/
+
+# NuGet
+*.nupkg
+*.snupkg
+*.nuspec
+packages/
+.nuget/
+
+# ASP.NET Core
+wwwroot/lib/
+appsettings.Development.json
+
+# Logs
+*.log
+
+# Database files
+*.mdf
+*.ldf
+*.sqlite
+
+# Publish outputs
+publish/
+*.Publish.xml
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Others
+*.vsix
