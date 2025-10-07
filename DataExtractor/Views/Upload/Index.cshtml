@@ -23,7 +23,7 @@ form.addEventListener('submit', async (e) => {
     const file = fileInput.files[0];
 
     if (!file) {
-        feedback.innerHTML += '<p>Please select a file.</p>';
+        feedback.innerHTML = '<p>Please select a file.</p>';
         return;
     }
 
@@ -35,20 +35,13 @@ form.addEventListener('submit', async (e) => {
             headers: { 'Content-Type': 'multipart/form-data' }
         });
 
-        const paragraphs = feedback.querySelectorAll('p');
-        paragraphs.forEach(p => {
-            if (p.textContent === "Please select a file.") {
-                p.remove();
-            }
-        });
-
         feedback.innerHTML = `<p style="color:green;">Success: ${response.data.file}</p>`;
     } catch (err) {
         let message = 'Upload failed';
         if (err.response && err.response.data && err.response.data.message) {
             message = err.response.data.message;
         }
-        feedback.innerHTML += `<p style="color:red;">Error: ${message}</p>`;
+        feedback.innerHTML = `<p style="color:red;">Error: ${response.data.file ?? ""} - ${message}</p>`;
     }
 });
 </script>
