@@ -17,6 +17,51 @@ namespace DataExtractor.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "9.0.9");
 
+            modelBuilder.Entity("DataExtractor.Models.Status", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Statuses");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            Code = "PENDING",
+                            Description = "Waiting for processing"
+                        },
+                        new
+                        {
+                            Id = 2,
+                            Code = "PROCESSING",
+                            Description = "Being processed"
+                        },
+                        new
+                        {
+                            Id = 3,
+                            Code = "PROCESSED",
+                            Description = "Processed successfully"
+                        },
+                        new
+                        {
+                            Id = 4,
+                            Code = "ERROR",
+                            Description = "Error during processing"
+                        });
+                });
+
             modelBuilder.Entity("DataExtractor.Models.UploadFile", b =>
                 {
                     b.Property<int>("Id")
@@ -33,6 +78,11 @@ namespace DataExtractor.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("TEXT");
 
+                    b.Property<int>("StatusId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(1);
+
                     b.Property<DateTime>("UploadedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT")
@@ -43,7 +93,20 @@ namespace DataExtractor.Migrations
                     b.HasIndex("Hash")
                         .IsUnique();
 
+                    b.HasIndex("StatusId");
+
                     b.ToTable("UploadFiles");
+                });
+
+            modelBuilder.Entity("DataExtractor.Models.UploadFile", b =>
+                {
+                    b.HasOne("DataExtractor.Models.Status", "Status")
+                        .WithMany()
+                        .HasForeignKey("StatusId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Status");
                 });
 #pragma warning restore 612, 618
         }
