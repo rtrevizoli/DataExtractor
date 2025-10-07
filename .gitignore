@@ -3,6 +3,11 @@ bin/
 obj/
 out/
 
+# SQLite database
+*.db
+*.db-shm
+*.db-wal
+
 # Visual Studio
 .vs/
 *.user
