@@ -1,0 +1,63 @@
+<!-- Include Axios via CDN -->
+<script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+
+<form id="uploadForm" enctype="multipart/form-data">
+    <div>
+        <input type="file" name="file" accept="application/pdf" />
+    </div>
+    <div>
+        <button type="submit">Upload PDF</button>
+    </div>
+</form>
+
+<div id="feedback"></div>
+
+<script>
+const form = document.getElementById('uploadForm');
+const feedback = document.getElementById('feedback');
+
+form.addEventListener('submit', async (e) => {
+    e.preventDefault(); // Prevent normal form submission
+
+    const fileInput = form.querySelector('input[name="file"]');
+    const file = fileInput.files[0];
+
+    if (!file) {
+        feedback.innerHTML += '<p>Please select a file.</p>';
+        return;
+    }
+
+    const formData = new FormData();
+    formData.append('file', file);
+
+    try {
+        const response = await axios.post('/upload', formData, {
+            headers: { 'Content-Type': 'multipart/form-data' }
+        });
+
+        const paragraphs = feedback.querySelectorAll('p');
+        paragraphs.forEach(p => {
+            if (p.textContent === "Please select a file.") {
+                p.remove();
+            }
+        });
+
+        feedback.innerHTML = `<p style="color:green;">Success: ${response.data.file}</p>`;
+    } catch (err) {
+        let message = 'Upload failed';
+        if (err.response && err.response.data && err.response.data.message) {
+            message = err.response.data.message;
+        }
+        feedback.innerHTML += `<p style="color:red;">Error: ${message}</p>`;
+    }
+});
+</script>
+
+<style>
+    div {
+        margin-top: 10px;
+        margin-right: 15px;
+        margin-bottom: 20px;
+        margin-left: 25px;
+    }
+</style>
