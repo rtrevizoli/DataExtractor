@@ -1,5 +1,7 @@
 using DataExtractor.Data;
 using DataExtractor.Workers;
+using DataExtractor.Services.Pdf;
+
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -12,6 +14,8 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 
 builder.Services.AddSingleton<IBackgroundQueue<string>, BackgroundQueue<string>>();
 builder.Services.AddHostedService<PdfProcessingWorker>();
+
+builder.Services.AddScoped<IPdfExtractor, PdfExtractor>();
 
 var app = builder.Build();
 

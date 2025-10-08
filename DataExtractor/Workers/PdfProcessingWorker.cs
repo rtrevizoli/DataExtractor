@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using DataExtractor.Models.Enums;
 using DataExtractor.Data;
+using DataExtractor.Services.Pdf;
 
 namespace DataExtractor.Workers;
 
@@ -29,7 +30,7 @@ public class PdfProcessingWorker : BackgroundService
 
                 // Fetch pending jobs
                 var pending = await db.UploadFiles
-                    .Where(f => f.StatusId == (int)UploadStatus.Pending 
+                    .Where(f => f.StatusId == (int)UploadStatus.Pending
                             || f.StatusId == (int)UploadStatus.Error)
                     .OrderBy(f => f.StatusId)
                     .ThenBy(f => f.UploadedAt)
@@ -63,7 +64,12 @@ public class PdfProcessingWorker : BackgroundService
 
                             _logger.LogInformation($"Processing file, {trackedFile.Id}: {trackedFile.FileName}");
 
-                            await ProcessFileAsync("", stoppingToken);
+                            _logger.LogInformation("BF extracting...");
+                            using var extractorScope = _scopeFactory.CreateAsyncScope();
+                            var extractor = extractorScope.ServiceProvider.GetRequiredService<IPdfExtractor>();
+                            await extractor.ExtractAsync(trackedFile.FileName, stoppingToken);
+                            _logger.LogInformation("AF extracting...");
+
 
                             trackedFile.StatusId = (int)UploadStatus.Processed;
                             await innerDb.SaveChangesAsync(stoppingToken);
@@ -95,12 +101,5 @@ public class PdfProcessingWorker : BackgroundService
                 await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
             }
         }
-    }
-
-    private async Task ProcessFileAsync(string filePath, CancellationToken token)
-    {
-        _logger.LogInformation("BF Working...");
-        await Task.Delay(1000, token);
-        _logger.LogInformation("AF Working...");
     }
 }
