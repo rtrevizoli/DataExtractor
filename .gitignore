@@ -1,3 +1,7 @@
+# Resource files
+**/uploads/**
+**/output/**
+
 # .NET Core
 bin/
 obj/
