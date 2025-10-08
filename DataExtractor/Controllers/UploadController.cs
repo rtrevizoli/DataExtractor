@@ -1,104 +1,130 @@
 using System.Diagnostics;
-using Microsoft.AspNetCore.Mvc;
-using DataExtractor.Models;
 using System.Security.Cryptography;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Net.Http.Headers;
 using Microsoft.EntityFrameworkCore;
 using DataExtractor.Data;
+using DataExtractor.Models;
 
-namespace DataExtractor.Controllers;
-
-public class UploadController : Controller
+namespace DataExtractor.Controllers
 {
-    private readonly ILogger<UploadController> _logger;
-    private readonly IWebHostEnvironment _env;
-    private readonly AppDbContext _context;
-
-    public UploadController(ILogger<UploadController> logger, IWebHostEnvironment env, AppDbContext context)
+    [Route("[controller]")]
+    public class UploadController : Controller
     {
-        _logger = logger;
-        _env = env;
-        _context = context;
-    }
+        private readonly ILogger<UploadController> _logger;
+        private readonly IWebHostEnvironment _env;
+        private readonly AppDbContext _context;
 
-    [HttpGet("/upload")]
-    public IActionResult Index()
-    {
-        return View();
-    }
-
-    [HttpPost("/upload")]
-    [RequestSizeLimit(10_000_000)] // limit: 10 MB
-    public async Task<IActionResult> Upload(IFormFile file)
-    {
-        // Validate file
-        if (file == null || file.Length == 0)
+        public UploadController(ILogger<UploadController> logger, IWebHostEnvironment env, AppDbContext context)
         {
-            return BadRequest(new { message = "No file uploaded" });
+            _logger = logger;
+            _env = env;
+            _context = context;
         }
 
-        // Only accept PDFs
-        if (file.ContentType != "application/pdf")
+        [HttpGet("/upload")]
+        public IActionResult Index() => View();
+
+        [HttpPost("/upload")]
+        [DisableRequestSizeLimit]
+        public async Task<IActionResult> Upload()
         {
-            return BadRequest(new { message = "Only PDF files are allowed", file = file.FileName });
-        }
+            if (!MediaTypeHeaderValue.TryParse(Request.ContentType, out var contentType))
+                return BadRequest(new { message = "Invalid content type" });
 
-        var hash = await CalculateHash(file);
-        var uploadFile = new UploadFile(file, hash);
+            var boundary = MultipartRequestHelper.GetBoundary(contentType, int.MaxValue);
+            var reader = new MultipartReader(boundary, Request.Body);
 
-        try
-        {
-            await _context.UploadFiles.AddAsync(uploadFile);
-            await _context.SaveChangesAsync();
-        }
-        catch (DbUpdateException ex) when (ex.InnerException?.Message.Contains("UNIQUE") == true)
-        {
-            return BadRequest(new { message = $"File already exists: {ex.Message}", file = file.FileName });
-        }
+            var section = await reader.ReadNextSectionAsync();
+            if (section == null)
+                return BadRequest(new { message = "No file uploaded" });
 
-        return await SaveToUploadDir(file);
-    }
+            if (!ContentDispositionHeaderValue.TryParse(section.ContentDisposition, out var contentDisposition) ||
+                string.IsNullOrEmpty(contentDisposition.FileName.Value))
+            {
+                return BadRequest(new { message = "No file uploaded" });
+            }
 
-    [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
-    public IActionResult Error()
-    {
-        return View(new ErrorViewModel { RequestId = Activity.Current?.Id ?? HttpContext.TraceIdentifier });
-    }
+            var fileName = Path.GetFileName(contentDisposition.FileName.Value);
 
-    private async Task<ObjectResult> SaveToUploadDir(IFormFile file)
-    {
-        try
-        {
-            // Save to /wwwroot/uploads
+            if (!fileName.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+                return BadRequest(new { message = "Only PDF files are allowed", file = fileName });
+
             var uploadsDir = Path.Combine(_env.WebRootPath, "uploads");
             Directory.CreateDirectory(uploadsDir);
+            var filePath = Path.Combine(uploadsDir, fileName);
 
-            var filePath = Path.Combine(uploadsDir, Path.GetFileName(file.FileName));
-
-            using (var stream = new FileStream(filePath, FileMode.Create))
+            string fileHash;
+            try
             {
-                await file.CopyToAsync(stream);
+                using var sha256 = SHA256.Create();
+                await using var fileStream = System.IO.File.Create(filePath);
+
+                var buffer = new byte[64 * 1024]; // 64 KB chunks
+                int bytesRead;
+                while ((bytesRead = await section.Body.ReadAsync(buffer, 0, buffer.Length)) > 0)
+                {
+                    await fileStream.WriteAsync(buffer, 0, bytesRead);
+                    sha256.TransformBlock(buffer, 0, bytesRead, null, 0);
+                }
+
+                sha256.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+                fileHash = BitConverter.ToString(sha256.Hash).Replace("-", "").ToLowerInvariant();
             }
-        }
-        catch (IOException ex)
-        {
-            // File system errors
-            return BadRequest(new { message = $"File could not be saved: {ex.Message}", file = file.FileName });
-        }
-        catch (UnauthorizedAccessException ex)
-        {
-            // Permissions issue
-            return BadRequest(new { message = $"File could not be saved: {ex.Message}", file = file.FileName });
+            catch (IOException ex)
+            {
+                _logger.LogError(ex, "I/O error saving {File}", fileName);
+                return BadRequest(new { message = $"File could not be saved: {ex.Message}", file = fileName });
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                _logger.LogError(ex, "Access denied saving {File}", fileName);
+                return BadRequest(new { message = $"Access denied saving file: {ex.Message}", file = fileName });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Unexpected error saving {File}", fileName);
+                return StatusCode(500, new { message = "Unexpected error saving file", error = ex.Message });
+            }
+
+            // Save metadata to DB
+            var uploadFile = new UploadFile(fileName, fileHash);
+            try
+            {
+                _context.UploadFiles.Add(uploadFile);
+                await _context.SaveChangesAsync();
+            }
+            catch (DbUpdateException ex) when (ex.InnerException?.Message.Contains("UNIQUE") == true)
+            {
+                return Conflict(new { message = "File already exists in database", file = fileName });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Database error saving {File}", fileName);
+                return StatusCode(500, new { message = "Database error", error = ex.Message });
+            }
+
+            return Ok(new { message = "File uploaded successfully", file = fileName });
         }
 
-        return Ok(new { message = "File uploaded successfully", file = file.FileName });
+        [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
+        public IActionResult Error() => View(new ErrorViewModel
+        {
+            RequestId = Activity.Current?.Id ?? HttpContext.TraceIdentifier
+        });
     }
 
-    private async Task<string> CalculateHash(IFormFile file)
+    public static class MultipartRequestHelper
     {
-        using var stream = file.OpenReadStream();
-        using var sha256 = SHA256.Create();
-        var hashBytes = await sha256.ComputeHashAsync(stream);
-
-        return BitConverter.ToString(hashBytes).Replace("-", "").ToLowerInvariant();
-    } 
+        public static string GetBoundary(MediaTypeHeaderValue contentType, int lengthLimit)
+        {
+            var boundary = HeaderUtilities.RemoveQuotes(contentType.Boundary).Value;
+            if (string.IsNullOrWhiteSpace(boundary))
+                throw new InvalidDataException("Missing content-type boundary.");
+            if (boundary.Length > lengthLimit)
+                throw new InvalidDataException($"Multipart boundary length limit {lengthLimit} exceeded.");
+            return boundary;
+        }
+    }
 }

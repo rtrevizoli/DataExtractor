@@ -9,9 +9,9 @@ namespace DataExtractor.Models
         public int StatusId { get; set; }
         public Status Status { get; set; } = null!;
 
-        public UploadFile(IFormFile file, string hash)
+        public UploadFile(string fileName, string hash)
         {
-            FileName = file.FileName;
+            FileName = fileName;
             Hash = hash;
             UploadedAt = DateTime.UtcNow;
             StatusId = 1;
